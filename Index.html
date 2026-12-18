@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Phone VR Starter</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#000;--fg:#fff;--glass:rgba(255,255,255,.16);--edge:rgba(255,255,255,.35)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;overflow:hidden}
+#intro{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;z-index:10;background:#0b0b10}
+#intro h1{margin:0;font-size:1.6rem}
+#intro p{margin:0;max-width:30em;opacity:.8;line-height:1.5}
+button{font:inherit;font-weight:600;padding:14px 32px;border-radius:999px;border:0;background:#fff;color:#000}
+#stage{position:fixed;inset:0;display:none}
+.eye{position:absolute;top:0;bottom:0;width:50%;overflow:hidden;background:#000}
+#L{left:0}#R{right:0}
+.eye video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:opacity .3s}
+.dark video{opacity:0}
+.dark{background:linear-gradient(160deg,#243b6b,#0b0b10)}
+.panel{position:absolute;left:50%;top:50%;width:64%;aspect-ratio:16/10;margin:0;border-radius:18px;background:var(--glass);border:1px solid var(--edge);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);padding:4% 5%;display:flex;flex-direction:column;justify-content:space-between;will-change:transform;transform:translate(-50%,-50%)}
+.clock{font-size:clamp(1.4rem,7vh,3rem);font-weight:700}
+.sub{font-size:clamp(.7rem,3.2vh,1.1rem);opacity:.85}
+.tiles{display:flex;gap:6%}
+.tile{flex:1;aspect-ratio:1;border-radius:14px;background:rgba(255,255,255,.22);display:flex;align-items:center;justify-content:center;font-size:clamp(1rem,6vh,2rem)}
+#mid{position:fixed;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:#000;z-index:3;display:none}
+#status{position:fixed;left:8px;top:6px;font-size:.7rem;color:#8f8;z-index:5;pointer-events:none;white-space:pre}
+#hint{position:fixed;left:0;right:0;bottom:6px;text-align:center;font-size:.7rem;opacity:.6;z-index:4;pointer-events:none;display:none}
+</style>
+</head>
+<body>
+<div id="intro">
+  <h1>Phone VR Starter</h1>
+  <p>Put your phone in a Cardboard-style headset. Allow the camera when asked. A floating screen will stay fixed in the room as you turn your head.</p>
+  <p>Tap = recenter the screen. Long press = toggle camera passthrough.</p>
+  <button id="go">Start</button>
+  <button id="go2" style="background:#333;color:#fff">Start without camera</button>
+  <p id="err" style="color:#ff8a80"></p>
+</div>
+<div id="stage">
+  <div class="eye" id="L"><video playsinline muted autoplay></video><div class="panel" data-eye="-1"></div></div>
+  <div class="eye" id="R"><video playsinline muted autoplay></video><div class="panel" data-eye="1"></div></div>
+</div>
+<div id="mid"></div>
+<div id="status"></div>
+<div id="hint">tap: recenter · hold: passthrough on/off</div>
+<script>
+(function(){
+  var panels=[].slice.call(document.querySelectorAll('.panel'));
+  function st(m){var s=document.getElementById('status');s.textContent+=m+'\n';}
+  var html='<div><div class="clock">--:--</div><div class="sub">Your floating screen</div></div><div class="tiles"><div class="tile">🌐</div><div class="tile">🎵</div><div class="tile">🎬</div><div class="tile">⚙️</div></div>';
+  panels.forEach(function(p){p.innerHTML=html;});
+  function tick(){var t=new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+    document.querySelectorAll('.clock').forEach(function(c){c.textContent=t;});}
+  setInterval(tick,1000);tick();
+
+  var yaw=0,pitch=0,yaw0=null,pitch0=0,sx=0,sy=0;
+  var rad=Math.PI/180;
+  function onOri(e){
+    if(e.alpha==null)return;
+    var a=e.alpha*rad,b=e.beta*rad,g=e.gamma*rad;
+    var x=-Math.sin(g), y=Math.cos(g)*Math.sin(b), z=-Math.cos(g)*Math.cos(b);
+    var east=x*Math.cos(a)-y*Math.sin(a);
+    var north=x*Math.sin(a)+y*Math.cos(a);
+    yaw=Math.atan2(east,north)/rad;
+    pitch=Math.asin(Math.max(-1,Math.min(1,z)))/rad;
+    if(yaw0===null){yaw0=yaw;pitch0=pitch;}
+  }
+  function wrap(d){while(d>180)d-=360;while(d<-180)d+=360;return d;}
+
+  var eyeW=1,ppd=10;
+  function size(){eyeW=window.innerWidth/2;ppd=eyeW/45;}
+  window.addEventListener('resize',size);size();
+
+  function loop(){
+    if(yaw0!==null){
+      var tx=-wrap(yaw-yaw0)*ppd;
+      var ty=(pitch-pitch0)*ppd;
+      sx+=(tx-sx)*0.35;sy+=(ty-sy)*0.35;
+      var disp=eyeW*0.012;
+      panels.forEach(function(p){
+        var d=parseInt(p.getAttribute('data-eye'),10)*disp;
+        p.style.transform='translate(-50%,-50%) translate('+(sx+d)+'px,'+sy+'px)';
+      });
+    }
+    requestAnimationFrame(loop);
+  }
+
+  function recenter(){yaw0=yaw;pitch0=pitch;sx=0;sy=0;}
+  var holdTimer=null,held=false;
+  var stage=document.getElementById('stage');
+  stage.addEventListener('touchstart',function(){held=false;holdTimer=setTimeout(function(){held=true;
+    document.getElementById('L').classList.toggle('dark');
+    document.getElementById('R').classList.toggle('dark');},600);},{passive:true});
+  stage.addEventListener('touchend',function(){clearTimeout(holdTimer);if(!held)recenter();},{passive:true});
+  stage.addEventListener('click',function(e){if(e.pointerType==='mouse')recenter();});
+
+  var noCam=false;
+  document.getElementById('go2').addEventListener('click',function(){noCam=true;document.getElementById('go').click();});
+  document.getElementById('go').addEventListener('click',async function(){
+    var err=document.getElementById('err');err.textContent='';
+    try{
+      if(noCam)throw {name:'skipped'};
+      var stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
+      document.querySelectorAll('video').forEach(function(v){v.srcObject=stream;v.play().catch(function(){});});
+      st('camera: on');
+    }catch(e){
+      err.textContent='Camera unavailable, continuing without passthrough.';
+      st(noCam?'camera: skipped':'camera: blocked ('+(e&&e.name)+')');
+      document.getElementById('L').classList.add('dark');
+      document.getElementById('R').classList.add('dark');
+    }
+    try{await document.documentElement.requestFullscreen();}catch(e){}
+    try{await screen.orientation.lock('landscape');}catch(e){}
+    window.addEventListener('deviceorientation',onOri,true);
+    setTimeout(function(){st(yaw0===null?'motion sensor: no data':'motion sensor: ok');},1500);
+    document.getElementById('intro').style.display='none';
+    stage.style.display='block';
+    document.getElementById('mid').style.display='block';
+    var h=document.getElementById('hint');h.style.display='block';setTimeout(function(){h.style.display='none';},5000);
+    size();loop();
+  });
+})();
+</script>
+</body>
+</html>
